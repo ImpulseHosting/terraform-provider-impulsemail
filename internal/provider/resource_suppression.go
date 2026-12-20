@@ -119,8 +119,14 @@ func (r *SuppressionResource) Read(ctx context.Context, req resource.ReadRequest
 	}
 	state.ID = types.StringValue(strings.ToLower(strings.TrimSpace(sup.Email)))
 	state.Email = types.StringValue(strings.ToLower(strings.TrimSpace(sup.Email)))
-	if sup.Reason != "" {
-		state.Reason = types.StringValue(sup.Reason)
+	resolvedReason := strings.TrimSpace(sup.Reason)
+	if resolvedReason == "" {
+		resolvedReason = strings.TrimSpace(sup.Kind)
+	}
+	if resolvedReason != "" {
+		state.Reason = types.StringValue(resolvedReason)
+	} else if state.Reason.IsNull() || state.Reason.IsUnknown() {
+		state.Reason = types.StringValue("manual")
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }

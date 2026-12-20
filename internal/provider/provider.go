@@ -7,6 +7,7 @@ import (
 
 	"github.com/ImpulseHosting/terraform-provider-impulsemail/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -68,7 +69,15 @@ func (p *ImpulseMailProvider) Configure(ctx context.Context, req provider.Config
 		baseURL = strings.TrimSpace(cfg.BaseURL.ValueString())
 	}
 
-	cl := client.New(apiKey, baseURL, p.version)
+	cl, err := client.New(apiKey, baseURL, p.version)
+	if err != nil {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("base_url"),
+			"Invalid ImpulseMail provider configuration",
+			err.Error(),
+		)
+		return
+	}
 	resp.DataSourceData = cl
 	resp.ResourceData = cl
 }
@@ -79,6 +88,7 @@ func (p *ImpulseMailProvider) Resources(_ context.Context) []func() resource.Res
 		NewWebhookResource,
 		NewTemplateResource,
 		NewSuppressionResource,
+		NewTrackingSettingsResource,
 	}
 }
 

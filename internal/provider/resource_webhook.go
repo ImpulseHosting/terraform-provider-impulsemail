@@ -27,7 +27,7 @@ type WebhookResource struct {
 type webhookResourceModel struct {
 	ID            types.String `tfsdk:"id"`
 	URL           types.String `tfsdk:"url"`
-	Events        types.List   `tfsdk:"events"`
+	Events        types.Set    `tfsdk:"events"`
 	Status        types.String `tfsdk:"status"`
 	SigningSecret types.String `tfsdk:"signing_secret"`
 }
@@ -54,7 +54,7 @@ func (r *WebhookResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Required:    true,
 				Description: "Public HTTPS endpoint URL receiving signed webhook events.",
 			},
-			"events": schema.ListAttribute{
+			"events": schema.SetAttribute{
 				Required:    true,
 				ElementType: types.StringType,
 				Description: "Subscribed event types (e.g. delivered, bounced, complained, deferred, opened, clicked, suppressed).",
@@ -112,9 +112,9 @@ func (r *WebhookResource) Create(ctx context.Context, req resource.CreateRequest
 	} else {
 		plan.SigningSecret = types.StringNull()
 	}
-	evList, diags := types.ListValueFrom(ctx, types.StringType, created.Events)
+	evSet, diags := types.SetValueFrom(ctx, types.StringType, created.Events)
 	resp.Diagnostics.Append(diags...)
-	plan.Events = evList
+	plan.Events = evSet
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -140,9 +140,9 @@ func (r *WebhookResource) Read(ctx context.Context, req resource.ReadRequest, re
 	}
 	state.URL = types.StringValue(hook.URL)
 	state.Status = types.StringValue(hook.Status)
-	evList, diags := types.ListValueFrom(ctx, types.StringType, hook.Events)
+	evSet, diags := types.SetValueFrom(ctx, types.StringType, hook.Events)
 	resp.Diagnostics.Append(diags...)
-	state.Events = evList
+	state.Events = evSet
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -173,9 +173,9 @@ func (r *WebhookResource) Update(ctx context.Context, req resource.UpdateRequest
 	plan.URL = types.StringValue(updated.URL)
 	plan.Status = types.StringValue(updated.Status)
 	plan.SigningSecret = state.SigningSecret
-	evList, diags := types.ListValueFrom(ctx, types.StringType, updated.Events)
+	evSet, diags := types.SetValueFrom(ctx, types.StringType, updated.Events)
 	resp.Diagnostics.Append(diags...)
-	plan.Events = evList
+	plan.Events = evSet
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 

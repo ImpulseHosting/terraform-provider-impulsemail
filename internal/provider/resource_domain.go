@@ -20,6 +20,7 @@ import (
 var (
 	_ resource.Resource                = &DomainResource{}
 	_ resource.ResourceWithImportState = &DomainResource{}
+	_ resource.ResourceWithModifyPlan  = &DomainResource{}
 )
 
 type DomainResource struct {
@@ -73,7 +74,7 @@ func (r *DomainResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				Optional:    true,
 				Computed:    true,
 				Default:     booldefault.StaticBool(false),
-				Description: "Whether this verified domain is the default sender for the workspace.",
+				Description: "Whether this verified domain is the default sender for the workspace. A domain must pass DNS verification before setting is_default = true.",
 			},
 			"domain_uid": schema.StringAttribute{
 				Computed:    true,
@@ -93,7 +94,7 @@ func (r *DomainResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 			},
 			"dns_records_json": schema.StringAttribute{
 				Computed:    true,
-				Description: "JSON-encoded list of required DNS records (Verification TXT, DKIM CNAME, Return-Path CNAME, DMARC TXT) for automating DNS provisioning.",
+				Description: "JSON-encoded object map of required DNS records keyed by record purpose (dkim, return_path, dmarc, ownership) for automating DNS provisioning.",
 			},
 		},
 	}
@@ -111,6 +112,25 @@ func (r *DomainResource) Configure(_ context.Context, req resource.ConfigureRequ
 	r.client = cl
 }
 
+func (r *DomainResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	// Only guard Create plans (State is null, Plan is non-null).
+	if !req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var plan domainResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !plan.IsDefault.IsNull() && !plan.IsDefault.IsUnknown() && plan.IsDefault.ValueBool() {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("is_default"),
+			"Cannot set is_default = true on a new sending domain",
+			"Newly created sending domains start in pending_dns status and must pass DNS verification before they can be marked as the default sender. Create the domain with is_default = false, verify DNS records, and then set is_default = true in a subsequent apply.",
+		)
+	}
+}
+
 func applyDomainToState(d *client.Domain, state *domainResourceModel) {
 	state.ID = types.StringValue(d.Domain)
 	state.Domain = types.StringValue(d.Domain)
@@ -124,10 +144,11 @@ func applyDomainToState(d *client.Domain, state *domainResourceModel) {
 	} else {
 		state.ListUnsubMode = types.StringValue("off")
 	}
-	if len(d.DNSRecords) > 0 {
-		state.DNSRecordsJSON = types.StringValue(string(d.DNSRecords))
+	rawDNS := strings.TrimSpace(string(d.DNSRecords))
+	if rawDNS != "" && rawDNS != "null" {
+		state.DNSRecordsJSON = types.StringValue(rawDNS)
 	} else {
-		state.DNSRecordsJSON = types.StringValue("[]")
+		state.DNSRecordsJSON = types.StringValue("{}")
 	}
 }
 
@@ -135,6 +156,14 @@ func (r *DomainResource) Create(ctx context.Context, req resource.CreateRequest,
 	var plan domainResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !plan.IsDefault.IsNull() && !plan.IsDefault.IsUnknown() && plan.IsDefault.ValueBool() {
+		resp.Diagnostics.AddAttributeError(
+			path.Root("is_default"),
+			"Cannot set is_default = true on a new sending domain",
+			"Newly created sending domains start in pending_dns status and must pass DNS verification before they can be marked as the default sender. Create the domain with is_default = false, verify DNS records, and then set is_default = true in a subsequent apply.",
+		)
 		return
 	}
 	domName := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(plan.Domain.ValueString()), "."))
@@ -168,14 +197,16 @@ func (r *DomainResource) Read(ctx context.Context, req resource.ReadRequest, res
 
 func (r *DomainResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan domainResourceModel
+	var state domainResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 	mode := plan.ListUnsubMode.ValueString()
 	var defPtr *bool
-	if !plan.IsDefault.IsNull() && !plan.IsDefault.IsUnknown() && plan.IsDefault.ValueBool() {
-		v := true
+	if !plan.IsDefault.IsNull() && !plan.IsDefault.IsUnknown() && !plan.IsDefault.Equal(state.IsDefault) {
+		v := plan.IsDefault.ValueBool()
 		defPtr = &v
 	}
 	updated, err := r.client.UpdateDomain(ctx, plan.Domain.ValueString(), &mode, defPtr)

@@ -1,6 +1,6 @@
 # Terraform Provider for ImpulseMail
 
-Official HashiCorp Terraform Provider (`ImpulseHosting/impulsemail`) for managing ImpulseMail sending domains, signed HTTPS webhooks, email templates, and suppressions as code.
+Official HashiCorp Terraform Provider (`ImpulseHosting/impulsemail`) for managing ImpulseMail sending domains, signed HTTPS webhooks, email templates, suppressions, and workspace tracking settings as code.
 
 ## Quick Start
 
@@ -16,7 +16,7 @@ terraform {
 
 provider "impulsemail" {
   # Reads IMPULSEMAIL_API_KEY and IMPULSEMAIL_BASE_URL from environment by default
-  base_url = "https://api.impulsemail.io"
+  # base_url = "https://mail.yourdomain.com" # Optional: override for self-hosted ImpulseMail
 }
 
 resource "impulsemail_domain" "primary" {
@@ -38,6 +38,10 @@ resource "impulsemail_template" "welcome" {
 }
 ```
 
-## Documentation
+## Documentation & Related Resources
 
-Full provider docs: [https://docs.impulsemail.io/developers/terraform-mcp](https://docs.impulsemail.io/developers/terraform-mcp)
+- **Full Provider Docs:** [docs.impulsemail.io/developers/terraform-mcp](https://docs.impulsemail.io/developers/terraform-mcp)
+- **Terraform Registry:** `ImpulseHosting/impulsemail` (Protocol v6, GPG-signed binaries across 6 OS/arch targets)
+- **Companion AI Agent MCP Server:** [`npx -y @impulsemail/mcp`](https://impulsemail.io/features/ai-agents-mcp) (30 live tools)
+- **Dedicated IP & Infrastructure Features:** [impulsemail.io/features/dedicated-ip](https://impulsemail.io/features/dedicated-ip) · [Compare vs. 7 ESPs](https://impulsemail.io/compare)
+- **Free Deliverability Tools:** [DNS Grader](https://impulsemail.io/tools/dns-check) · [BIMI SVG Converter](https://impulsemail.io/tools/bimi-converter) · [Email Cost Calculator](https://impulsemail.io/tools/pricing-calculator)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -27,30 +28,72 @@ func (e *APIError) Error() string {
 }
 
 type Client struct {
-	APIKey     string
+	// apiKey is stored behind a closure so reflection-based formatting can never reveal it.
+	apiKey     func() string
 	BaseURL    string
 	HTTPClient *http.Client
 	UserAgent  string
 }
 
-func New(apiKey, baseURL, version string) *Client {
-	cleanBase := strings.TrimSpace(baseURL)
-	if cleanBase == "" {
-		cleanBase = DefaultBaseURL
+// String redacts apiKey when formatted with %s or %v.
+func (c Client) String() string {
+	return fmt.Sprintf("client.Client{BaseURL:%q, apiKey:\"[REDACTED]\"}", c.BaseURL)
+}
+
+// GoString redacts apiKey when formatted with %#v.
+func (c Client) GoString() string {
+	return fmt.Sprintf("client.Client{BaseURL:%q, apiKey:\"[REDACTED]\"}", c.BaseURL)
+}
+
+func validateBaseURL(raw string) (string, error) {
+	clean := strings.TrimSpace(raw)
+	if clean == "" {
+		clean = DefaultBaseURL
 	}
-	cleanBase = strings.TrimRight(cleanBase, "/")
-	cleanBase = strings.TrimSuffix(cleanBase, "/v1")
+	clean = strings.TrimRight(clean, "/")
+	clean = strings.TrimSuffix(clean, "/v1")
+	clean = strings.TrimRight(clean, "/")
+
+	parsed, err := url.Parse(clean)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", fmt.Errorf("invalid base_url %q", clean)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	host := strings.ToLower(parsed.Hostname())
+	if host == "" {
+		return "", fmt.Errorf("invalid base_url %q: missing host", clean)
+	}
+	isLoopback := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	if scheme != "https" {
+		if !(scheme == "http" && isLoopback) {
+			return "", fmt.Errorf("base_url must use https:// for non-loopback hosts (got %q)", clean)
+		}
+	}
+	return clean, nil
+}
+
+func New(apiKey, baseURL, version string) (*Client, error) {
+	cleanBase, err := validateBaseURL(baseURL)
+	if err != nil {
+		return nil, err
+	}
 
 	ua := "terraform-provider-impulsemail"
 	if version != "" {
 		ua += "/" + version
 	}
+	secret := strings.TrimSpace(apiKey)
 	return &Client{
-		APIKey:     strings.TrimSpace(apiKey),
-		BaseURL:    cleanBase,
-		HTTPClient: &http.Client{Timeout: 25 * time.Second},
-		UserAgent:  ua,
-	}
+		apiKey:  func() string { return secret },
+		BaseURL: cleanBase,
+		HTTPClient: &http.Client{
+			Timeout: 25 * time.Second,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return errors.New("impulsemail API client refuses HTTP redirects to prevent credential leakage")
+			},
+		},
+		UserAgent: ua,
+	}, nil
 }
 
 func safeSegment(v string) (string, error) {
@@ -62,7 +105,11 @@ func safeSegment(v string) (string, error) {
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, out any) error {
-	if c.APIKey == "" {
+	key := ""
+	if c.apiKey != nil {
+		key = c.apiKey()
+	}
+	if key == "" {
 		return errors.New("ImpulseMail api_key is required (set api_key or IMPULSEMAIL_API_KEY)")
 	}
 	var bodyReader io.Reader
@@ -77,7 +124,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, o
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.UserAgent)
 	if reqBody != nil {
@@ -294,28 +341,88 @@ func (c *Client) DeleteTemplate(ctx context.Context, slug string) error {
 
 type Suppression struct {
 	Email     string `json:"email"`
+	Kind      string `json:"kind"`
 	Reason    string `json:"reason"`
+	TS        string `json:"ts,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
+}
+
+func normalizeSuppression(s *Suppression) {
+	if s.Reason == "" && s.Kind != "" {
+		s.Reason = s.Kind
+	}
+	if s.Kind == "" && s.Reason != "" {
+		s.Kind = s.Reason
+	}
+	if s.CreatedAt == "" && s.TS != "" {
+		s.CreatedAt = s.TS
+	}
+	if s.TS == "" && s.CreatedAt != "" {
+		s.TS = s.CreatedAt
+	}
+}
+
+func parseCursor(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "\"") {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return ""
+		}
+		s = strings.TrimSpace(s)
+		if s == "" || s == "0" {
+			return ""
+		}
+		return s
+	}
+	var n int64
+	if err := json.Unmarshal(raw, &n); err == nil && n > 0 {
+		return strconv.FormatInt(n, 10)
+	}
+	return ""
 }
 
 func (c *Client) FindSuppression(ctx context.Context, email string) (*Suppression, error) {
 	clean := strings.ToLower(strings.TrimSpace(email))
-	var out struct {
-		Suppressions []Suppression `json:"suppressions"`
-		Items        []Suppression `json:"items"`
-	}
-	path := "/v1/suppressions?limit=50&search=" + url.QueryEscape(clean)
-	if err := c.doJSON(ctx, http.MethodGet, path, nil, &out); err != nil {
-		return nil, err
-	}
-	list := out.Suppressions
-	if len(list) == 0 {
-		list = out.Items
-	}
-	for i := range list {
-		if strings.EqualFold(strings.TrimSpace(list[i].Email), clean) {
-			return &list[i], nil
+	cursor := ""
+	seenCursors := map[string]bool{}
+
+	for page := 0; page < 200; page++ {
+		q := url.Values{}
+		q.Set("limit", "500")
+		q.Set("search", clean)
+		if cursor != "" {
+			q.Set("cursor", cursor)
 		}
+		var out struct {
+			Suppressions []Suppression   `json:"suppressions"`
+			Items        []Suppression   `json:"items"`
+			Cursor       json.RawMessage `json:"cursor"`
+			Total        int             `json:"total"`
+		}
+		if err := c.doJSON(ctx, http.MethodGet, "/v1/suppressions?"+q.Encode(), nil, &out); err != nil {
+			return nil, err
+		}
+		list := out.Suppressions
+		if len(list) == 0 {
+			list = out.Items
+		}
+		for i := range list {
+			if strings.EqualFold(strings.TrimSpace(list[i].Email), clean) {
+				s := list[i]
+				normalizeSuppression(&s)
+				return &s, nil
+			}
+		}
+		nextCursor := parseCursor(out.Cursor)
+		if nextCursor == "" || seenCursors[nextCursor] {
+			break
+		}
+		seenCursors[nextCursor] = true
+		cursor = nextCursor
 	}
 	return nil, ErrNotFound
 }
@@ -336,6 +443,46 @@ func (c *Client) RemoveSuppression(ctx context.Context, email string) error {
 		return err
 	}
 	return c.doJSON(ctx, http.MethodDelete, "/v1/suppressions/"+seg, nil, nil)
+}
+
+// ── Tracking Settings ──────────────────────────────────────────────────────
+
+type TrackingDNSRecord struct {
+	Type  string `json:"type"`
+	Host  string `json:"host"`
+	Value string `json:"value"`
+}
+
+type TrackingSettings struct {
+	TrackOpens            bool               `json:"track_opens"`
+	TrackClicks           bool               `json:"track_clicks"`
+	TrackingDomain        *string            `json:"tracking_domain"`
+	CustomTrackingAllowed bool               `json:"custom_tracking_allowed"`
+	CNAMETarget           *string            `json:"cname_target"`
+	HostnameStatus        *string            `json:"hostname_status"`
+	SSLStatus             *string            `json:"ssl_status"`
+	DNSRecord             *TrackingDNSRecord `json:"dns_record"`
+}
+
+func (c *Client) GetTrackingSettings(ctx context.Context) (*TrackingSettings, error) {
+	var out TrackingSettings
+	if err := c.doJSON(ctx, http.MethodGet, "/v1/settings/tracking", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) UpdateTrackingSettings(ctx context.Context, trackOpens, trackClicks bool, trackingDomain string) (*TrackingSettings, error) {
+	payload := map[string]any{
+		"track_opens":     trackOpens,
+		"track_clicks":    trackClicks,
+		"tracking_domain": strings.ToLower(strings.TrimSuffix(strings.TrimSpace(trackingDomain), ".")),
+	}
+	var out TrackingSettings
+	if err := c.doJSON(ctx, http.MethodPut, "/v1/settings/tracking", payload, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ── DMARC Reports ──────────────────────────────────────────────────────────

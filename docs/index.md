@@ -6,7 +6,7 @@ description: |-
 
 # ImpulseMail Provider
 
-The official **ImpulseMail** Terraform Provider (`ImpulseHosting/impulsemail`) lets you declaratively provision and manage sending domains, signed HTTPS webhooks, Template Studio templates, and suppressions via Terraform.
+The official **ImpulseMail** Terraform Provider (`ImpulseHosting/impulsemail`) lets you declaratively provision and manage sending domains, signed HTTPS webhooks, Template Studio templates, suppressions, and workspace tracking settings via Terraform.
 
 ## Example Usage
 
@@ -22,7 +22,7 @@ terraform {
 
 provider "impulsemail" {
   # Reads IMPULSEMAIL_API_KEY and IMPULSEMAIL_BASE_URL from environment by default
-  base_url = "https://api.impulsemail.io"
+  # base_url = "https://mail.yourdomain.com" # Optional: override for self-hosted ImpulseMail
 }
 
 resource "impulsemail_domain" "primary" {

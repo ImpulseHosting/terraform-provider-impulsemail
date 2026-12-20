@@ -25,7 +25,7 @@ output "webhook_signing_secret" {
 ## Argument Reference
 
 - `url` (String, Required) — Public HTTPS endpoint URL.
-- `events` (List of String, Required) — Subscribed events (`accepted`, `delivered`, `bounced`, `deferred`, `complained`, `opened`, `clicked`, `suppressed`, `unsubscribed`, `rejected`, or `*`).
+- `events` (Set of String, Required) — Subscribed events (`accepted`, `delivered`, `bounced`, `deferred`, `complained`, `opened`, `clicked`, `suppressed`, `unsubscribed`, `rejected`, or `*`).
 
 ## Attribute Reference
 
