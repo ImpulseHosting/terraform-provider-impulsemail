@@ -25,8 +25,8 @@ func TestProviderRegistersResourcesAndDataSources(t *testing.T) {
 	if metaResp.TypeName != "impulsemail" {
 		t.Fatalf("expected provider type name impulsemail, got %q", metaResp.TypeName)
 	}
-	if got := len(p.Resources(context.Background())); got != 5 {
-		t.Fatalf("expected 5 resources, got %d", got)
+	if got := len(p.Resources(context.Background())); got != 10 {
+		t.Fatalf("expected 10 resources, got %d", got)
 	}
 	if got := len(p.DataSources(context.Background())); got != 2 {
 		t.Fatalf("expected 2 data sources, got %d", got)

@@ -89,6 +89,11 @@ func (p *ImpulseMailProvider) Resources(_ context.Context) []func() resource.Res
 		NewTemplateResource,
 		NewSuppressionResource,
 		NewTrackingSettingsResource,
+		NewMtaStsResource,
+		NewCredentialResource,
+		NewLayoutResource,
+		NewTopicResource,
+		NewInboundRouteResource,
 	}
 }
 

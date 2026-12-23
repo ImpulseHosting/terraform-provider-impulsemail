@@ -1,47 +1,63 @@
-# Terraform Provider for ImpulseMail
+# Terraform Provider for ImpulseMail (`v1.1.0`)
 
-Official HashiCorp Terraform Provider (`ImpulseHosting/impulsemail`) for managing ImpulseMail sending domains, signed HTTPS webhooks, email templates, suppressions, and workspace tracking settings as code.
+Official HashiCorp Terraform provider (`ImpulseHosting/impulsemail`) to manage ImpulseMail infrastructure as code — covering **10 resources** and **2 data sources**:
 
-## Quick Start
+## Resources
+
+- `impulsemail_domain` — Sending & monitor-only domains (`list_unsub_mode`, `is_default`)
+- `impulsemail_mtasts` — Domain Shield Hosted MTA-STS (RFC 8461) policies with automatic Edge DV HTTPS
+- `impulsemail_credential` — Domain- and IP/CIDR-scoped API keys and SMTP relay credentials
+- `impulsemail_webhook` — HMAC-SHA256 signed HTTPS webhooks
+- `impulsemail_template` — Reusable Mustache email templates
+- `impulsemail_layout` — Reusable Master Layouts (`{{{@content}}}`)
+- `impulsemail_topic` — Preference Center subscription topics
+- `impulsemail_inbound_route` — Inbound MX email-to-webhook parsing routes
+- `impulsemail_suppression` — Account suppression entries
+- `impulsemail_tracking_settings` — Workspace open/click tracking & custom tracking domain settings
+
+## Data Sources
+
+- `impulsemail_domains` — Inspect live domains & DNS verification state
+- `impulsemail_dmarc_reports` — Query DMARC aggregate (RUA) pass rates and reports
+
+## Example
 
 ```hcl
 terraform {
   required_providers {
     impulsemail = {
       source  = "ImpulseHosting/impulsemail"
-      version = "~> 1.0"
+      version = "~> 1.1"
     }
   }
 }
 
 provider "impulsemail" {
-  # Reads IMPULSEMAIL_API_KEY and IMPULSEMAIL_BASE_URL from environment by default
-  # base_url = "https://mail.yourdomain.com" # Optional: override for self-hosted ImpulseMail
+  # Or export IMPULSEMAIL_API_KEY="imk_..."
 }
 
 resource "impulsemail_domain" "primary" {
   domain          = "yourdomain.com"
   list_unsub_mode = "oneclick"
+  is_default      = true
 }
 
-resource "impulsemail_webhook" "delivery" {
-  url    = "https://api.yourdomain.com/webhooks/impulsemail"
-  events = ["delivered", "bounced", "complained"]
+resource "impulsemail_mtasts" "primary" {
+  domain      = impulsemail_domain.primary.domain
+  mode        = "enforce"
+  mx_patterns = ["aspmx.l.google.com", "*.aspmx.l.google.com"]
+  max_age     = 604800
 }
 
-resource "impulsemail_template" "welcome" {
-  slug    = "welcome-email"
-  name    = "Welcome Email"
-  subject = "Welcome to {{app_name}}, {{first_name}}!"
-  html    = "<h1>Welcome, {{first_name}}</h1>"
-  text    = "Welcome, {{first_name}}"
+resource "impulsemail_credential" "ci" {
+  label           = "GitHub Actions Sender"
+  kind            = "api"
+  scope           = "send"
+  allowed_domains = [impulsemail_domain.primary.domain]
 }
 ```
 
-## Documentation & Related Resources
+## Documentation
 
-- **Full Provider Docs:** [docs.impulsemail.io/developers/terraform-mcp](https://docs.impulsemail.io/developers/terraform-mcp)
-- **Terraform Registry:** `ImpulseHosting/impulsemail` (Protocol v6, GPG-signed binaries across 6 OS/arch targets)
-- **Companion AI Agent MCP Server:** [`npx -y @impulsemail/mcp`](https://impulsemail.io/features/ai-agents-mcp) (30 live tools)
-- **Dedicated IP & Infrastructure Features:** [impulsemail.io/features/dedicated-ip](https://impulsemail.io/features/dedicated-ip) · [Compare vs. 7 ESPs](https://impulsemail.io/compare)
-- **Free Deliverability Tools:** [DNS Grader](https://impulsemail.io/tools/dns-check) · [BIMI SVG Converter](https://impulsemail.io/tools/bimi-converter) · [Email Cost Calculator](https://impulsemail.io/tools/pricing-calculator)
+- https://docs.impulsemail.io/developers/terraform-mcp
+- License: MIT
